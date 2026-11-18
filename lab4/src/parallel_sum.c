@@ -1,63 +1,78 @@
+
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-
+#include <string.h>
 #include <pthread.h>
+#include <sys/time.h>
 
-struct SumArgs {
-  int *array;
-  int begin;
-  int end;
-};
-
-int Sum(const struct SumArgs *args) {
-  int sum = 0;
-  // TODO: your code here 
-  return sum;
-}
-
-void *ThreadSum(void *args) {
-  struct SumArgs *sum_args = (struct SumArgs *)args;
-  return (void *)(size_t)Sum(sum_args);
-}
+#include "utils.h"
+#include "sum.h"
 
 int main(int argc, char **argv) {
-  /*
-   *  TODO:
-   *  threads_num by command line arguments
-   *  array_size by command line arguments
-   *	seed by command line arguments
-   */
 
-  uint32_t threads_num = 0;
-  uint32_t array_size = 0;
-  uint32_t seed = 0;
-  pthread_t threads[threads_num];
+    uint32_t threads_num = 0;
+    uint32_t array_size = 0;
+    uint32_t seed = 67;
 
-  /*
-   * TODO:
-   * your code here
-   * Generate array here
-   */
-
-  int *array = malloc(sizeof(int) * array_size);
-
-  struct SumArgs args[threads_num];
-  for (uint32_t i = 0; i < threads_num; i++) {
-    if (pthread_create(&threads[i], NULL, ThreadSum, (void *)&args)) {
-      printf("Error: pthread_create failed!\n");
-      return 1;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--threads_num") == 0 && i + 1 < argc) {
+            threads_num = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "--array_size") == 0 && i + 1 < argc) {
+            array_size = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
+            seed = atoi(argv[++i]);
+        }
+        else {
+            printf("322 argument\n");
+            return 1;
+        }
     }
-  }
 
-  int total_sum = 0;
-  for (uint32_t i = 0; i < threads_num; i++) {
-    int sum = 0;
-    pthread_join(threads[i], (void **)&sum);
-    total_sum += sum;
-  }
+    int *array = malloc(sizeof(int) * array_size);
 
-  free(array);
-  printf("Total: %d\n", total_sum);
-  return 0;
+    GenerateArray(array, array_size, seed);
+
+    pthread_t threads[threads_num];
+    struct SumArgs args[threads_num];
+
+    struct timeval start_time, finish_time;
+    //начало измерения времени
+    gettimeofday(&start_time, NULL);
+
+    for (uint32_t i = 0; i < threads_num; i++) {
+
+        args[i].array = array;
+
+        // деление  массива между потоками
+        args[i].begin = (int)((uint64_t)i * array_size / threads_num);
+        args[i].end = (int)((uint64_t)(i + 1) * array_size / threads_num);
+        args[i].result = 0;
+
+        pthread_create(&threads[i], NULL, ThreadSum, &args[i]);
+    }
+
+    // Получение результатов
+    int64_t total_sum = 0;
+
+    for (uint32_t i = 0; i < threads_num; i++) {
+        pthread_join(threads[i], NULL);
+        total_sum += args[i].result;
+    }
+
+    // конец измерения времени
+    gettimeofday(&finish_time, NULL);
+
+    double elapsed_time =
+        (finish_time.tv_sec - start_time.tv_sec) * 1000.0 +
+        (finish_time.tv_usec - start_time.tv_usec) / 1000.0;
+
+    printf("Total: %lld\n", (long long)total_sum);
+    printf("Elapsed time: %f ms\n", elapsed_time);
+
+    free(array);
+
+    return 0;
 }

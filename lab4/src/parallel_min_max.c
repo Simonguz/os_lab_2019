@@ -34,7 +34,6 @@ int main(int argc, char **argv) {
   int timeout = 0;
 
   while (true) {
-    int current_optind = optind ? optind : 1;
 
     static struct option options[] = {{"seed", required_argument, 0, 0},
                                       {"array_size", required_argument, 0, 0},
@@ -147,7 +146,7 @@ int main(int argc, char **argv) {
           char filename[100];
           sprintf(filename, "result_%d.txt",i); // создаем файл
           FILE *file = fopen(filename,"w"); // это файл для записи 
-          fprintf(file,"%d %d/n",result.min,result.max); // записали результат 
+          fprintf(file,"%d %d\n",result.min,result.max); // записали результат 
           fclose(file);
 
 
@@ -212,10 +211,12 @@ int main(int argc, char **argv) {
         while (waitpid(child_pids[i],NULL,0) == -1 && errno == EINTR) {}
     }
     // закрытие каналов
-    for(int i=0;i<pnum;i++){
-      close(pipes[i][0]);
-      close(pipes[i][1]);
+    if(!with_files){
+      for(int i=0;i<pnum;i++){
+        close(pipes[i][0]);
+        close(pipes[i][1]);
 
+      }
     };
     // удаление временных файлов 
     if(with_files){
