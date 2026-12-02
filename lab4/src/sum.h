@@ -3,11 +3,11 @@
 
 #include <stdint.h>
 
-struct SumArgs {
-    const int *array;
-    int begin;
-    int end;
-    int64_t result;
+struct SumArgs { // струтура с необходимой для потока информацией 
+    const int *array; // указатель на начало масссива 
+    int begin; // начало диапазона для данного потока 
+    int end; // конец 
+    int64_t result; // сумма диапазона 
 };
 
 void *ThreadSum(void *args);

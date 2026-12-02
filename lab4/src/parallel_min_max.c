@@ -32,7 +32,8 @@ int main(int argc, char **argv) {
   bool with_files = false;
 
   int timeout = 0;
-
+  
+  // получение параметров из консоли 
   while (true) {
 
     static struct option options[] = {{"seed", required_argument, 0, 0},
@@ -262,7 +263,9 @@ int main(int argc, char **argv) {
     if (max > min_max.max) min_max.max = max;
   }
 
+
   struct timeval finish_time;
+  // фиксируем время 
   gettimeofday(&finish_time, NULL);
 
   double elapsed_time = (finish_time.tv_sec - start_time.tv_sec) * 1000.0;

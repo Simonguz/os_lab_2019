@@ -51,14 +51,18 @@ int main(int argc, char **argv) {
         args[i].end = (int)((uint64_t)(i + 1) * array_size / threads_num);
         args[i].result = 0;
 
-        pthread_create(&threads[i], NULL, ThreadSum, &args[i]);
+        pthread_create(
+            &threads[i], // индификатор потока
+            NULL, // атрибуты потока по умолчанию
+            ThreadSum, // функция которую запускает поток 
+            &args[i]); // указатель на аргуметы потока 
     }
 
     // Получение результатов
     int64_t total_sum = 0;
 
     for (uint32_t i = 0; i < threads_num; i++) {
-        pthread_join(threads[i], NULL);
+        pthread_join(threads[i], NULL); // поджидаем потоки и потом объединяем и получаем результат 
         total_sum += args[i].result;
     }
 
@@ -69,8 +73,8 @@ int main(int argc, char **argv) {
         (finish_time.tv_sec - start_time.tv_sec) * 1000.0 +
         (finish_time.tv_usec - start_time.tv_usec) / 1000.0;
 
-    printf("Total: %lld\n", (long long)total_sum);
-    printf("Elapsed time: %f ms\n", elapsed_time);
+    printf("великая сумма : %lld\n", (long long)total_sum);
+    printf("маленькое время : %f ms\n", elapsed_time);
 
     free(array);
 
