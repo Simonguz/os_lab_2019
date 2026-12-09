@@ -3,7 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
+#include <stdint.h>
+#include <inttypes.h>
 #include <errno.h>
 #include <getopt.h>
 #include <netdb.h>
@@ -32,7 +33,16 @@ uint64_t MultModulo(uint64_t a, uint64_t b, uint64_t mod) {
 
 bool ConvertStringToUI64(const char *str, uint64_t *val) {
   char *end = NULL;
+  errno = 0;
+
+  if (str[0] < '0' || str[0] > '9')
+      return false;
+
   unsigned long long i = strtoull(str, &end, 10);
+
+  if (end == str || *end != '\0')
+    return false;
+
   if (errno == ERANGE) {
     fprintf(stderr, "Out of uint64_t range: %s\n", str);
     return false;
@@ -49,6 +59,7 @@ int main(int argc, char **argv) {
   uint64_t k = -1;
   uint64_t mod = -1;
   char servers[255] = {'\0'}; // TODO: explain why 255
+   // 254 characters + '\0' путь к файл со списком серверов
 
   while (true) {
     int current_optind = optind ? optind : 1;
@@ -68,15 +79,25 @@ int main(int argc, char **argv) {
     case 0: {
       switch (option_index) {
       case 0:
-        ConvertStringToUI64(optarg, &k);
+        if(!ConvertStringToUI64(optarg, &k)){
+          printf("invalid k \n");
+          return 1;
+        }
         // TODO: your code here
         break;
       case 1:
-        ConvertStringToUI64(optarg, &mod);
+        if(!ConvertStringToUI64(optarg, &mod) || mod == 0){
+          print("invalid mod \n");
+          return 1;
+        };
         // TODO: your code here
         break;
       case 2:
         // TODO: your code here
+        if(strlen(optarg) >= sizeof(servers)){ // oprint argument  указатель на строку 
+          printf("файл слишком длинный ");
+          return 1;
+        }
         memcpy(servers, optarg, strlen(optarg));
         break;
       default:

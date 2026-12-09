@@ -24,7 +24,11 @@ uint64_t MultModulo(uint64_t a, uint64_t b, uint64_t mod) {
   a = a % mod;
   while (b > 0) {
     if (b % 2 == 1)
-      result = (result + a) % mod;
+      result = (result + a) % mod; // a*b = a*(1 + 2 + 4 + 8 ) = (a*1) mod + (a*2) mod + (a*4) mod .. разбиваем b 
+      // 5*13, 
+      // 13=8+4+1,
+      // 5*13=40+20+5.
+
     a = (a * 2) % mod;
     b /= 2;
   }
@@ -33,7 +37,11 @@ uint64_t MultModulo(uint64_t a, uint64_t b, uint64_t mod) {
 }
 
 uint64_t Factorial(const struct FactorialArgs *args) {
-  uint64_t ans = 1;
+  uint64_t ans = 1; // результат , сначала он всегда один 
+
+  for(uint64_t i = args->begin;i <= args->end; ++i){
+    ans = MultModulo(ans,i,args->mod);
+  }
 
   // TODO: your code here
 
@@ -156,12 +164,19 @@ int main(int argc, char **argv) {
 
       fprintf(stdout, "Receive: %llu %llu %llu\n", begin, end, mod);
 
+      uint64_t count = end - begin + 1; // общее количество чисел
+      uint64_t part = count / tnum; // количество чисел на поток 
+
+      // распределение вычислений между потоками
       struct FactorialArgs args[tnum];
       for (uint32_t i = 0; i < tnum; i++) {
         // TODO: parallel somehow
-        args[i].begin = 1;
-        args[i].end = 1;
+        args[i].begin = begin + i * part;
+        args[i].end = begin + (i+1) * part - 1;
         args[i].mod = mod;
+
+        if (i == tnum - 1)
+          args[i].end = end; // добавляем хвост в конец если он не добавился 
 
         if (pthread_create(&threads[i], NULL, ThreadFactorial,
                            (void *)&args[i])) {
