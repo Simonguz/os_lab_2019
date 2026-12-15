@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
+#include <netdb.h>
 #include <getopt.h>
 #include <netinet/in.h>
 #include <netinet/ip.h>
@@ -54,14 +54,15 @@ void *ThreadFactorial(void *args) {
 }
 
 int main(int argc, char **argv) {
+  int family = AF_INET; // версия протокала ip 4 или 6
   int tnum = -1;
   int port = -1;
 
   while (true) {
-    int current_optind = optind ? optind : 1;
 
     static struct option options[] = {{"port", required_argument, 0, 0},
                                       {"tnum", required_argument, 0, 0},
+                                      {"ip", required_argument, 0,0},
                                       {0, 0, 0, 0}};
 
     int option_index = 0;
@@ -81,6 +82,15 @@ int main(int argc, char **argv) {
         tnum = atoi(optarg);
         // TODO: your code here
         break;
+      case 2:
+        if (strcmp(optarg, "4") == 0) family = AF_INET;
+        else if (strcmp(optarg, "6") == 0) family = AF_INET6;
+        else {
+          printf("invalid") ;
+          return 1;
+        }
+        break;
+
       default:
         printf("Index %d is out of options\n", option_index);
       }
@@ -94,32 +104,100 @@ int main(int argc, char **argv) {
     }
   }
 
-  if (port == -1 || tnum == -1) {
+  if (port < 1 || port > 65535 || tnum == -1) {
     fprintf(stderr, "Using: %s --port 20001 --tnum 4\n", argv[0]);
     return 1;
   }
 
-  int server_fd = socket(AF_INET, SOCK_STREAM, 0);
+  // заменим эту строку для поддержки обоих протоколов 
+  // int server_fd = socket(AF_INET, SOCK_STREAM, 0); 
+
+  struct addrinfo hints = {0}; //  hints («подсказки») типа addrinfo -- критерии, по которым система должна подобрать подходящий сетевой адрес
+  struct addrinfo *address; //  Сюда функция getaddrinfo запишет результат 
+
+
+  hints.ai_family = family; // семейство протоколов (версия IP)
+  hints.ai_socktype = SOCK_STREAM; //  протокол TCP  этот протокл самый распространенный и надежный (много проверок)
+  hints.ai_flags = AI_PASSIVE; // сервер будет принимать входящие подключения (вызывать bind)
+  // bind() — это системная функция, которая «привязывает» созданный в программе сокет к конкретному локальному IP-адресу и номеру порта на вашем компьютере
+
+  char port_str[6]; // номер порта
+
+  snprintf(port_str, sizeof(port_str), "%d", port); // делаем из числа строку , getaddrinfo нужна строка порта
+
+  int status = getaddrinfo(NULL, port_str,&hints, &address);
+
+  if (status != 0) {
+      fprintf(stderr, "%s\n", gai_strerror(status));
+      return 1;
+  }
+  // • NULL — первый аргумент (имя хоста). В связке с флагом AI_PASSIVE означает «использовать локальный IP-адрес этой машины».
+  // • port_str — порт в виде строки.
+  // • &hints — указатель на наши настройки/фильтры.
+  // • &address — указатель, куда функция запишет готовый результат.
+
+    // структура 
+  // (1) socket(...) создание сокета
+  // (2) bind(...) привязка адреса и порта
+  // (3) listen(...); переключает сокет в режим прослушивания
+  // (4) accept(server_fd, ...) ожидает подключения и возвращает новый сокет 
+  // (5) pthread_create(...); создается поток в котором происходит вычисление , в основном потоке снова accept (ждем следующего )
+  // (6) recv(...); ждем сообщений от клиента и записываем их в буфер (получаем задачу)
+  // (7) pthread_join(...); ждем все дочерние потоки и объединяемся с основным (объединяем результат)
+  // (8) send(...); отправляем ответ клиенту 
+  // (9) shutdown(...); передача данных окончена , запрещаем дальейший обмен 
+  // (10) close(...); освобождение ресурсов закрывает файловый дескриптор 
+
+  int server_fd = socket( // (1)
+    address->ai_family,
+    address->ai_socktype,
+    address->ai_protocol
+  );
+
   if (server_fd < 0) {
     fprintf(stderr, "Can not create server socket!");
     return 1;
   }
-
-  struct sockaddr_in server;
-  server.sin_family = AF_INET;
-  server.sin_port = htons((uint16_t)port);
-  server.sin_addr.s_addr = htonl(INADDR_ANY);
+   // старый код
+  // struct sockaddr_in server; 
+  // server.sin_family = AF_INET;
+  // server.sin_port = htons((uint16_t)port);
+  // server.sin_addr.s_addr = htonl(INADDR_ANY); 
 
   int opt_val = 1;
   setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt_val, sizeof(opt_val));
 
-  int err = bind(server_fd, (struct sockaddr *)&server, sizeof(server));
+  // • server_fd — дескриптор вашего сокета, к которому применяются настройки.
+  // • SOL_SOCKET — уровень настройки (Socket Level). Означает, что опция относится к самому сокету в целом, а не к конкретному протоколу вроде TCP или IP.
+  // • SO_REUSEADDR — сама опция (Reuse Address). Когда вы останавливаете сервер, ОС ещё 30–120 секунд держит порт в состоянии TIME_WAIT (на случай запоздалых пакетов). Без этого флага при мгновенном перезапуске сервера функция bind() выдаст ошибку «Address already in use». С этим флагом система разрешает сразу занять порт заново.
+  // • &opt_val — указатель на значение 1 (включаем опцию).
+  // • sizeof(opt_val) — размер передаваемой переменной в байтах (обычно 4 байта для int), чтобы ядро ОС знало, сколько памяти прочитать.
+
+  // если выбран IP V6
+  if (family == AF_INET6){
+    setsockopt(server_fd, IPPROTO_IPV6, IPV6_V6ONLY, &opt_val,sizeof(opt_val)); 
+  }
+  // IPV6_V6ONLY нужен для явного разделения режимов 
+
+  // старый bind 
+  // int err = bind(server_fd, (struct sockaddr *)&server, sizeof(server));
+
+  // новый bind  (он более универсальный)
+
+  int err = bind(server_fd, address-> ai_addr, address->ai_addrlen); // (2)
+
+  // нам больше не нужно самостоятельно вызывать htons() 
+  // Функция getaddrinfo() уже сформировала корректную структуру сетевого адреса
+
+  freeaddrinfo(address);
+  // freeaddrinfo() освобождает память, выделенную функцией getaddrinfo()
   if (err < 0) {
     fprintf(stderr, "Can not bind to socket!");
+    close(server_fd);
     return 1;
   }
 
-  err = listen(server_fd, 128);
+  err = listen(server_fd, 128); // (3)
   if (err < 0) {
     fprintf(stderr, "Could not listen on socket\n");
     return 1;
@@ -128,19 +206,22 @@ int main(int argc, char **argv) {
   printf("Server listening at %d\n", port);
 
   while (true) {
-    struct sockaddr_in client;
+    // struct sockaddr_in client;
+    struct sockaddr_storage client; // эта структура позволяет работать с ip4 и ip6 в ней больше места
     socklen_t client_len = sizeof(client);
-    int client_fd = accept(server_fd, (struct sockaddr *)&client, &client_len);
+    int client_fd = accept(server_fd, (struct sockaddr *)&client, &client_len); // (4)
 
     if (client_fd < 0) {
       fprintf(stderr, "Could not establish new connection\n");
       continue;
     }
 
+
     while (true) {
       unsigned int buffer_size = sizeof(uint64_t) * 3;
       char from_client[buffer_size];
-      int read = recv(client_fd, from_client, buffer_size, 0);
+
+      ssize_t read = recv(client_fd, from_client,buffer_size,MSG_WAITALL); // (5)
 
       if (!read)
         break;
@@ -148,7 +229,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Client read failed\n");
         break;
       }
-      if (read < buffer_size) {
+      if (read != (ssize_t)buffer_size) {
         fprintf(stderr, "Client send wrong data format\n");
         break;
       }
@@ -162,14 +243,14 @@ int main(int argc, char **argv) {
       memcpy(&end, from_client + sizeof(uint64_t), sizeof(uint64_t));
       memcpy(&mod, from_client + 2 * sizeof(uint64_t), sizeof(uint64_t));
 
-      fprintf(stdout, "Receive: %llu %llu %llu\n", begin, end, mod);
+      fprintf(stdout, "Receive: %lu %lu %lu\n", begin, end, mod);
 
       uint64_t count = end - begin + 1; // общее количество чисел
       uint64_t part = count / tnum; // количество чисел на поток 
 
       // распределение вычислений между потоками
       struct FactorialArgs args[tnum];
-      for (uint32_t i = 0; i < tnum; i++) {
+      for (int i = 0; i < tnum; i++) {
         // TODO: parallel somehow
         args[i].begin = begin + i * part;
         args[i].end = begin + (i+1) * part - 1;
@@ -178,33 +259,33 @@ int main(int argc, char **argv) {
         if (i == tnum - 1)
           args[i].end = end; // добавляем хвост в конец если он не добавился 
 
-        if (pthread_create(&threads[i], NULL, ThreadFactorial,
+        if (pthread_create(&threads[i], NULL, ThreadFactorial, // (6)
                            (void *)&args[i])) {
-          printf("Error: pthread_create failed!\n");
+          printf("Error: pthread_create failed!\n"); // каждый поток считает факториал 
           return 1;
         }
       }
 
       uint64_t total = 1;
-      for (uint32_t i = 0; i < tnum; i++) {
+      for (int i = 0; i < tnum; i++) {
         uint64_t result = 0;
-        pthread_join(threads[i], (void **)&result);
+        pthread_join(threads[i], (void **)&result); // (7)
         total = MultModulo(total, result, mod);
       }
 
-      printf("Total: %llu\n", total);
+      printf("Total: %lu\n", total);
 
       char buffer[sizeof(total)];
       memcpy(buffer, &total, sizeof(total));
-      err = send(client_fd, buffer, sizeof(total), 0);
+      err = send(client_fd, buffer, sizeof(total), 0); // (8)
       if (err < 0) {
         fprintf(stderr, "Can't send data to client\n");
         break;
       }
     }
 
-    shutdown(client_fd, SHUT_RDWR);
-    close(client_fd);
+    shutdown(client_fd, SHUT_RDWR); // (9)
+    close(client_fd); // (10)
   }
 
   return 0;
