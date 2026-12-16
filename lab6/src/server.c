@@ -13,28 +13,27 @@
 
 #include "pthread.h"
 
+#include "common.h"
+
+
 struct FactorialArgs {
   uint64_t begin;
   uint64_t end;
   uint64_t mod;
 };
+/*
+при запуске система создает три независимых процесса из одного исполняемого файла servers 
+у каждого процесса собсвенные pid
+собственное виртуальное адресное пространство
+собсвенные listen соккет 
+собстввенный порт 
+свои вычислительные потоки 
+ ./server --port 20001 --tnum 2 --ip 6 &
+./server --port 20002 --tnum 2 --ip 6 &
+./server --port 20003 --tnum 2 --ip 6 &
+*/
 
-uint64_t MultModulo(uint64_t a, uint64_t b, uint64_t mod) {
-  uint64_t result = 0;
-  a = a % mod;
-  while (b > 0) {
-    if (b % 2 == 1)
-      result = (result + a) % mod; // a*b = a*(1 + 2 + 4 + 8 ) = (a*1) mod + (a*2) mod + (a*4) mod .. разбиваем b 
-      // 5*13, 
-      // 13=8+4+1,
-      // 5*13=40+20+5.
 
-    a = (a * 2) % mod;
-    b /= 2;
-  }
-
-  return result % mod;
-}
 
 uint64_t Factorial(const struct FactorialArgs *args) {
   uint64_t ans = 1; // результат , сначала он всегда один 
@@ -55,8 +54,8 @@ void *ThreadFactorial(void *args) {
 
 int main(int argc, char **argv) {
   int family = AF_INET; // версия протокала ip 4 или 6
-  int tnum = -1;
-  int port = -1;
+  unsigned int tnum = 0;
+  unsigned int port = 0;
 
   while (true) {
 
@@ -104,7 +103,7 @@ int main(int argc, char **argv) {
     }
   }
 
-  if (port < 1 || port > 65535 || tnum == -1) {
+  if (port == 0 || tnum == 0) {
     fprintf(stderr, "Using: %s --port 20001 --tnum 4\n", argv[0]);
     return 1;
   }
@@ -250,7 +249,7 @@ int main(int argc, char **argv) {
 
       // распределение вычислений между потоками
       struct FactorialArgs args[tnum];
-      for (int i = 0; i < tnum; i++) {
+      for (unsigned int i = 0; i < tnum; i++) {
         // TODO: parallel somehow
         args[i].begin = begin + i * part;
         args[i].end = begin + (i+1) * part - 1;
@@ -267,7 +266,7 @@ int main(int argc, char **argv) {
       }
 
       uint64_t total = 1;
-      for (int i = 0; i < tnum; i++) {
+      for (unsigned int i = 0; i < tnum; i++) {
         uint64_t result = 0;
         pthread_join(threads[i], (void **)&result); // (7)
         total = MultModulo(total, result, mod);

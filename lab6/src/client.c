@@ -16,23 +16,14 @@
 
 // ai - Adress info 
 
+#include "common.h"
+
+
 struct Server {
   char ip[255];
   int port;
 };
 
-uint64_t MultModulo(uint64_t a, uint64_t b, uint64_t mod) {
-  uint64_t result = 0;
-  a = a % mod;
-  while (b > 0) {
-    if (b % 2 == 1)
-      result = (result + a) % mod;
-    a = (a * 2) % mod;
-    b /= 2;
-  }
-
-  return result % mod;
-}
 
 bool ConvertStringToUI64(const char *str, uint64_t *val) {
   char *end = NULL;
@@ -148,6 +139,10 @@ int main(int argc, char **argv) {
   // 127.0.0.1:20002
   // 127.0.0.1:20003
 
+  // мы используем адресс 127.0.0.1 это адресс обратной петли (loopback) то есть localhost 
+  // он позволяет подключаться компьютеру к самому себе по сети 
+  // данные обрабатываются сетевым стеком операционной системы (внутри ядра ос ) но не выходят в внешнюю сеть 
+
   if (file == NULL){
     perror("fopen");
     return 1;
@@ -180,7 +175,7 @@ int main(int argc, char **argv) {
   int sockets[servers_num];
 
   // заполнение массива to
-  for (int i = 0; i < servers_num; i++)
+  for (unsigned int i = 0; i < servers_num; i++)
   {
     if (fscanf(file,"%254s", line) != 1) // пытаемся прочитать слово до 254 символов
     {
@@ -210,7 +205,7 @@ int main(int argc, char **argv) {
   fclose(file);  
 
   // TODO: work continiously, rewrite to make parallel
-  for (int i = 0; i < servers_num; i++) {
+  for (unsigned int i = 0; i < servers_num; i++) {
     
 /*     struct hostent *hostname = gethostbyname(to[i].ip); // сетевой адресс сервера 
     if (hostname == NULL) {
@@ -307,7 +302,7 @@ int main(int argc, char **argv) {
 
   uint64_t answer = 1 % mod; // проверка на то что mod != 0
   // answer - результат вычислений в целом (накапливает произведение)
-  for (int i = 0; i < servers_num; i++)
+  for (unsigned int i = 0; i < servers_num; i++)
   {
     int sck = sockets[i];
     char response[sizeof(uint64_t)];
