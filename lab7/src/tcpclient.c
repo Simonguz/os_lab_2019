@@ -1,54 +1,33 @@
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/socket.h>
-#include <sys/types.h>
-#include <unistd.h>
+#include "common.h"
+#include <signal.h>
 
-#define BUFSIZE 100
-#define SADDR struct sockaddr
-#define SIZE sizeof(struct sockaddr_in)
-
-int main(int argc, char *argv[]) {
-  int fd;
-  int nread;
-  char buf[BUFSIZE];
-  struct sockaddr_in servaddr;
-  if (argc < 3) {
-    printf("Too few arguments \n");
-    exit(1);
-  }
-
-  if ((fd = socket(AF_INET, SOCK_STREAM, 0)) < 0) {
-    perror("socket creating");
-    exit(1);
-  }
-
-  memset(&servaddr, 0, SIZE);
-  servaddr.sin_family = AF_INET;
-
-  if (inet_pton(AF_INET, argv[1], &servaddr.sin_addr) <= 0) {
-    perror("bad address");
-    exit(1);
-  }
-
-  servaddr.sin_port = htons(atoi(argv[2]));
-
-  if (connect(fd, (SADDR *)&servaddr, SIZE) < 0) {
-    perror("connect");
-    exit(1);
-  }
-
-  write(1, "Input message to send\n", 22);
-  while ((nread = read(0, buf, BUFSIZE)) > 0) {
-    if (write(fd, buf, nread) < 0) {
-      perror("write");
-      exit(1);
+// связь такая , мы через терминал отправляем клиенту сообщения (стандратный ввод) и он отправляет это серверу 
+int main(int argc, char **argv) {
+    if (argc != 4) {
+        fprintf(stderr, "Usage: %s IP PORT BUFSIZE\n", argv[0]);
+        return 1;
     }
-  }
+    struct sockaddr_in server = address(argv[1], argv[2]);
+    size_t size = number(argv[3], 1048576, "bufsize");
+    char *buf = malloc(size);
+    if (!buf) fail("malloc");
 
-  close(fd);
-  exit(0);
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) fail("socket");
+
+    if (connect(fd, (struct sockaddr *)&server, sizeof server) < 0) // подключаемся к сокету и слушаем адресс из структуры server 
+        fail("connect");
+
+    signal(SIGPIPE, SIG_IGN); //  защита от аварийного завершения при разрыве связи
+    // мы не убъем программу если отправиз сообщение по разорванному соединению 
+    // один неудачный клиент может уранить сервер 
+    fprintf(stderr, "Enter text (Ctrl+D to finish)\n");
+    ssize_t n; // длинна одной введенной строки в консоль 
+    // читаем данные из стандартного ввода 
+    while ((n = read(STDIN_FILENO, buf, size)) > 0)
+        write_all(fd, buf, n); // отправляем все в сокет 
+    if (n < 0) fail("read");
+    close(fd);
+    free(buf);
+    return 0;
 }

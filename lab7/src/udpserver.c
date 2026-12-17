@@ -1,56 +1,34 @@
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
+#include "common.h"
 
-#define SERV_PORT 20001
-#define BUFSIZE 1024
-#define SADDR struct sockaddr
-#define SLEN sizeof(struct sockaddr_in)
-
-int main() {
-  int sockfd, n;
-  char mesg[BUFSIZE], ipadr[16];
-  struct sockaddr_in servaddr;
-  struct sockaddr_in cliaddr;
-
-  if ((sockfd = socket(AF_INET, SOCK_DGRAM, 0)) < 0) {
-    perror("socket problem");
-    exit(1);
-  }
-
-  memset(&servaddr, 0, SLEN);
-  servaddr.sin_family = AF_INET;
-  servaddr.sin_addr.s_addr = htonl(INADDR_ANY);
-  servaddr.sin_port = htons(SERV_PORT);
-
-  if (bind(sockfd, (SADDR *)&servaddr, SLEN) < 0) {
-    perror("bind problem");
-    exit(1);
-  }
-  printf("SERVER starts...\n");
-
-  while (1) {
-    unsigned int len = SLEN;
-
-    if ((n = recvfrom(sockfd, mesg, BUFSIZE, 0, (SADDR *)&cliaddr, &len)) < 0) {
-      perror("recvfrom");
-      exit(1);
+int main(int argc, char **argv) {
+    if (argc != 3) {
+        fprintf(stderr, "Usage: %s PORT BUFSIZE\n", argv[0]);
+        return 1;
     }
-    mesg[n] = 0;
+    struct sockaddr_in server = address(NULL, argv[1]);
+    size_t size = number(argv[2], 65507, "bufsize");
+    char *buf = malloc(size);
+    if (!buf) fail("malloc");
+    int fd = server_socket(SOCK_DGRAM, server);
+    fprintf(stderr, "UDP listening on port %s\n", argv[1]);
 
-    printf("REQUEST %s      FROM %s : %d\n", mesg,
-           inet_ntop(AF_INET, (void *)&cliaddr.sin_addr.s_addr, ipadr, 16),
-           ntohs(cliaddr.sin_port));
+    for (;;) {
+        struct sockaddr_in client;
+        socklen_t len = sizeof client;
+        ssize_t n = recvfrom(fd, buf, size, 0, (struct sockaddr *)&client, &len);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            fail("recvfrom");
+        }
+        char ip[INET_ADDRSTRLEN];
+        if (!inet_ntop(AF_INET, &client.sin_addr, ip, sizeof ip))
+            fail("inet_ntop");
+        fprintf(stderr, "From %s:%u (%zd bytes)\n", ip,
+                (unsigned)ntohs(client.sin_port), n);
+        write_all(STDOUT_FILENO, buf, n);
 
-    if (sendto(sockfd, mesg, n, 0, (SADDR *)&cliaddr, len) < 0) {
-      perror("sendto");
-      exit(1);
+        // Возвращаем только полученные байты отправителю этой датаграммы.
+        if (sendto(fd, buf, n, 0, (struct sockaddr *)&client, len) < 0)
+            perror("sendto");
     }
-  }
 }

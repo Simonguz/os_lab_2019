@@ -1,57 +1,44 @@
-#include <netinet/in.h>
-#include <stdio.h>
-#include <stdlib.h>
+#include "common.h"
 
-#include <arpa/inet.h>
-#include <string.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
-
-#define SERV_PORT 20001
-#define BUFSIZE 1024
-#define SADDR struct sockaddr
-#define SLEN sizeof(struct sockaddr_in)
-
+/*в нашей реализации , tcp из stdin читает сообщения и отправляет их потоком серверу , и тот их пишет в stdout консоль 
+а эхо получает пишет не в серверскую консоль а обратно в клиентскую*/
 int main(int argc, char **argv) {
-  int sockfd, n;
-  char sendline[BUFSIZE], recvline[BUFSIZE + 1];
-  struct sockaddr_in servaddr;
-  struct sockaddr_in cliaddr;
-
-  if (argc != 2) {
-    printf("usage: client <IPaddress of server>\n");
-    exit(1);
-  }
-
-  memset(&servaddr, 0, sizeof(servaddr));
-  servaddr.sin_family = AF_INET;
-  servaddr.sin_port = htons(SERV_PORT);
-
-  if (inet_pton(AF_INET, argv[1], &servaddr.sin_addr) < 0) {
-    perror("inet_pton problem");
-    exit(1);
-  }
-  if ((sockfd = socket(AF_INET, SOCK_DGRAM, 0)) < 0) {
-    perror("socket problem");
-    exit(1);
-  }
-
-  write(1, "Enter string\n", 13);
-
-  while ((n = read(0, sendline, BUFSIZE)) > 0) {
-    if (sendto(sockfd, sendline, n, 0, (SADDR *)&servaddr, SLEN) == -1) {
-      perror("sendto problem");
-      exit(1);
+    if (argc != 4) {
+        fprintf(stderr, "Usage: %s IP PORT BUFSIZE\n", argv[0]);
+        return 1;
     }
+    // адресс 
+    struct sockaddr_in server = address(argv[1], argv[2]);
+    size_t size = number(argv[3], 65507, "bufsize");
+    // буффер в динамической памяти 
+    char *buf = malloc(size);
+    if (!buf) fail("malloc");
+    // сокет с udp протоколом передачи данных 
+    // можно не парится ведь проблем с подключением не будет ведь нет подключения 
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) fail("socket");
 
-    if (recvfrom(sockfd, recvline, BUFSIZE, 0, NULL, NULL) == -1) {
-      perror("recvfrom problem");
-      exit(1);
+    fprintf(stderr, "Enter text (Ctrl+D to finish)\n");
+    ssize_t n;
+    // получаем данные с консольки (стандартный ввод)
+    while ((n = read(STDIN_FILENO, buf, size)) > 0) {
+        if (sendto(fd, buf, n, 0, (struct sockaddr *)&server, sizeof server) < 0)
+            // получилось ли отпавить датаграмму сетевой карте 
+            // сетевая карта это типа промежуточная дверь перед отправкой данных серверу
+            fail("sendto");
+            // отправляем файловый дискриптор udp сокета , указатель на буфер и n - число байт в буфере 
+        // Как в исходной программе, ждём ответ без тайм-аута.
+        struct sockaddr_in from;
+        do { // udp порт открыт для всех поэтому нужно отфильтровать чтобы данные получил именно наш сервер 
+            socklen_t len = sizeof from;
+            n = recvfrom(fd, buf, size, 0, (struct sockaddr *)&from, &len); // ждем входящий пакет именно от нашего сервера 
+            if (n < 0) fail("recvfrom");
+        } while (from.sin_addr.s_addr != server.sin_addr.s_addr ||
+                 from.sin_port != server.sin_port); // ip адресс отправителя 
+        write_all(STDOUT_FILENO, buf, n);
     }
-
-    printf("REPLY FROM SERVER= %s\n", recvline);
-  }
-  close(sockfd);
+    if (n < 0) fail("read");
+    close(fd);
+    free(buf);
+    return 0;
 }
